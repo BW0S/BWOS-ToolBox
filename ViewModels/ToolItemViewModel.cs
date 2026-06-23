@@ -23,8 +23,6 @@ public sealed class ToolItemViewModel : ObservableObject
     public bool RunInVisibleConsole => Definition.RunInVisibleConsole;
     public string FullPath => Path.Combine(_batDirectory, File);
     public bool Exists => System.IO.File.Exists(FullPath);
-
-    public string AdminHint => AdminRecommended ? "Admin gerekir" : "Normal";
 }
 
 

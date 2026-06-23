@@ -1,18 +1,24 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using BWOSToolbox.Models;
+using BWOSToolbox.Services;
 using BWOSToolbox.ViewModels;
 
 namespace BWOSToolbox;
 
 public partial class MainWindow : Window
 {
+    private MainViewModel? _viewModel;
     private bool _disposed;
 
     public MainWindow()
     {
         InitializeComponent();
-        DataContext = new MainViewModel();
+        _viewModel = new MainViewModel();
+        _viewModel.ThemeChanged += OnThemeChanged;
+        DataContext = _viewModel;
+        ThemeService.Apply(Resources, _viewModel.CurrentThemeMode, _viewModel.Log);
         Loaded += MainWindow_Loaded;
     }
 
@@ -69,6 +75,11 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnThemeChanged(AppThemeMode mode)
+    {
+        ThemeService.Apply(Resources, mode, _viewModel?.Log);
+    }
+
     private void ToggleWindowState()
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -82,10 +93,16 @@ public partial class MainWindow : Window
         }
 
         _disposed = true;
+        if (_viewModel is not null)
+        {
+            _viewModel.ThemeChanged -= OnThemeChanged;
+        }
+
         if (DataContext is IDisposable disposable)
         {
             disposable.Dispose();
         }
+
+        _viewModel = null;
     }
 }
-

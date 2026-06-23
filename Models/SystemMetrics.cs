@@ -15,15 +15,15 @@ public sealed class SystemMetrics
     public string GpuUsageText { get; init; } = "Yükleniyor...";
     public string GpuTemperatureText { get; init; } = "GPU bilgisi bekleniyor";
     public string GpuTemperatureBrush { get; init; } = NormalTemperatureBrush;
-    public string GpuPowerText { get; init; } = "GPU watt bekleniyor";
 
     public double RamUsagePercent { get; init; }
     public string RamUsageText { get; init; } = "Yükleniyor...";
     public string RamDetailsText { get; init; } = "RAM bilgisi bekleniyor";
 
-    public double DiskUsagePercent { get; init; }
-    public string DiskUsageText { get; init; } = "Yükleniyor...";
-    public string DiskDetailsText { get; init; } = "Disk bilgisi bekleniyor";
+    public IReadOnlyList<DiskMetric> Disks { get; init; } = new[]
+    {
+        new DiskMetric()
+    };
 
     public string LastUpdatedText { get; init; } = "Yükleniyor";
 }

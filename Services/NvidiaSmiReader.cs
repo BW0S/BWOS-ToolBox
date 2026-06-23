@@ -20,7 +20,7 @@ public sealed class NvidiaSmiReader
             var startInfo = new ProcessStartInfo
             {
                 FileName = "nvidia-smi",
-                Arguments = "--query-gpu=utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits",
+                Arguments = "--query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -64,15 +64,14 @@ public sealed class NvidiaSmiReader
             }
 
             var parts = firstLine.Split(',').Select(part => part.Trim()).ToArray();
-            if (parts.Length < 3)
+            if (parts.Length < 2)
             {
                 return null;
             }
 
             return new NvidiaSmiSnapshot(
                 ParseNullableDouble(parts[0]),
-                ParseNullableDouble(parts[1]),
-                ParseNullableDouble(parts[2]));
+                ParseNullableDouble(parts[1]));
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -98,6 +97,6 @@ public sealed class NvidiaSmiReader
     }
 }
 
-public sealed record NvidiaSmiSnapshot(double? UsagePercent, double? TemperatureC, double? PowerW);
+public sealed record NvidiaSmiSnapshot(double? UsagePercent, double? TemperatureC);
 
 

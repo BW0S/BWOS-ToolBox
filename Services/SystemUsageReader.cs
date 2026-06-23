@@ -61,24 +61,30 @@ public sealed class SystemUsageReader
         return new MemoryUsage(total, used);
     }
 
-    public DiskUsage ReadSystemDiskUsage()
+    public IReadOnlyList<DiskUsage> ReadDiskUsages()
     {
-        try
-        {
-            var drive = new DriveInfo("C");
-            if (!drive.IsReady)
-            {
-                return new DiskUsage(0, 0, 0);
-            }
+        var result = new List<DiskUsage>();
 
-            var total = (ulong)drive.TotalSize;
-            var free = (ulong)drive.AvailableFreeSpace;
-            return new DiskUsage(total, total - free, free);
-        }
-        catch
+        foreach (var drive in DriveInfo.GetDrives())
         {
-            return new DiskUsage(0, 0, 0);
+            try
+            {
+                if (!drive.IsReady || drive.TotalSize <= 0)
+                {
+                    continue;
+                }
+
+                var total = (ulong)drive.TotalSize;
+                var free = (ulong)drive.AvailableFreeSpace;
+                result.Add(new DiskUsage(drive.Name.TrimEnd('\\'), total, total - free, free));
+            }
+            catch
+            {
+                // Inaccessible, empty, or transient drives are skipped.
+            }
         }
+
+        return result;
     }
 
     private static ulong ToUInt64(FileTime fileTime)
@@ -119,7 +125,7 @@ public readonly record struct MemoryUsage(ulong TotalBytes, ulong UsedBytes)
     public double UsedPercent => TotalBytes == 0 ? 0 : UsedBytes * 100.0 / TotalBytes;
 }
 
-public readonly record struct DiskUsage(ulong TotalBytes, ulong UsedBytes, ulong FreeBytes)
+public readonly record struct DiskUsage(string Name, ulong TotalBytes, ulong UsedBytes, ulong FreeBytes)
 {
     public double UsedPercent => TotalBytes == 0 ? 0 : UsedBytes * 100.0 / TotalBytes;
 }

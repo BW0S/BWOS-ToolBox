@@ -10,13 +10,18 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\bwos-programs.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
+    <SfxPackage Condition="'$(SfxPackage)' == ''">false</SfxPackage>
+    <DefineConstants Condition="'$(SfxPackage)' == 'true'">$(DefineConstants);BWOS_SFX_PACKAGE</DefineConstants>
+    <AssemblyName Condition="'$(SfxPackage)' == 'true'">BWOS_Toolbox_SFX_v1.5</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,18 +39,43 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Batlar\**\*.bat" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="Ayarlar\tools.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="Ayarlar\appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Batlar\**\*.bat"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Condition="'$(SfxPackage)' != 'true'" />
+    <None Update="Ayarlar\tools.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Condition="'$(SfxPackage)' != 'true'" />
+    <None Update="Ayarlar\appsettings.json"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Condition="'$(SfxPackage)' != 'true'" />
     <None Include="Loglar\.gitkeep" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
-    <None Include="README.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="README.md"
+          CopyToOutputDirectory="Never"
+          CopyToPublishDirectory="PreserveNewest"
+          Condition="'$(SfxPackage)' != 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SfxPackage)' == 'true'">
+    <EmbeddedResource Include="Batlar\Sistem_Dosya_Duzeltici.bat"
+                      LogicalName="BWOSToolbox.SfxDefaults.Batlar.Sistem_Dosya_Duzeltici.bat" />
+    <EmbeddedResource Include="Batlar\Tracert_Test.bat"
+                      LogicalName="BWOSToolbox.SfxDefaults.Batlar.Tracert_Test.bat" />
+    <EmbeddedResource Include="Batlar\Windows_Cleaner.bat"
+                      LogicalName="BWOSToolbox.SfxDefaults.Batlar.Windows_Cleaner.bat" />
+    <EmbeddedResource Include="Ayarlar\appsettings.json"
+                      LogicalName="BWOSToolbox.SfxDefaults.Ayarlar.appsettings.json" />
+    <EmbeddedResource Include="Ayarlar\tools.json"
+                      LogicalName="BWOSToolbox.SfxDefaults.Ayarlar.tools.json" />
   </ItemGroup>
 
   <Target Name="RemoveRuntimeDriverFilesFromPublish" AfterTargets="Publish">
     <ItemGroup>
       <RuntimeDriverFiles Include="$(PublishDir)*.sys" />
     </ItemGroup>
-    <MakeDir Directories="$(PublishDir)Loglar" />
+    <MakeDir Directories="$(PublishDir)Loglar" Condition="'$(SfxPackage)' != 'true'" />
     <Delete Files="$(PublishDir)Loglar\.gitkeep" TreatErrorsAsWarnings="true" />
     <Delete Files="@(RuntimeDriverFiles)" TreatErrorsAsWarnings="true" />
   </Target>

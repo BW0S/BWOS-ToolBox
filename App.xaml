@@ -1,8 +1,7 @@
 ﻿<Application x:Class="BWOSToolbox.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:BWOSToolbox.Converters"
-             StartupUri="MainWindow.xaml">
+             xmlns:converters="clr-namespace:BWOSToolbox.Converters">
     <Application.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
         <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />

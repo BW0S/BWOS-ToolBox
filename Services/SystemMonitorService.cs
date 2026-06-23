@@ -24,7 +24,7 @@ public sealed class SystemMonitorService : IDisposable
 
         var cpuUsage = _usageReader.ReadCpuUsagePercent();
         var memory = _usageReader.ReadMemoryUsage();
-        var disk = _usageReader.ReadSystemDiskUsage();
+        var disks = _usageReader.ReadDiskUsages();
         var cpuTemperatureTask = Task.Run(() => _cpuTemperatureService.Read(), cancellationToken);
         var nvidiaTask = _nvidiaSmiReader.TryReadAsync(cancellationToken);
 
@@ -42,17 +42,12 @@ public sealed class SystemMonitorService : IDisposable
             GpuUsageText = nvidia?.UsagePercent is double gpuUsage ? $"{RoundPercent(gpuUsage):0}%" : "GPU okunamadı",
             GpuTemperatureText = nvidia?.TemperatureC is double gpuTemperature ? $"{gpuTemperature:0}°C" : "GPU sıcaklığı okunamadı",
             GpuTemperatureBrush = TemperatureBrush(nvidia?.TemperatureC),
-            GpuPowerText = nvidia?.PowerW is double gpuPower ? $"{gpuPower:0.0} W" : "GPU watt okunamadı",
 
             RamUsagePercent = RoundPercent(memory.UsedPercent),
             RamUsageText = $"{RoundPercent(memory.UsedPercent):0}%",
             RamDetailsText = $"{BytesToGb(memory.UsedBytes):0.0} / {BytesToGb(memory.TotalBytes):0.0} GB",
 
-            DiskUsagePercent = RoundPercent(disk.UsedPercent),
-            DiskUsageText = $"{RoundPercent(disk.UsedPercent):0}%",
-            DiskDetailsText = disk.TotalBytes == 0
-                ? "C: okunamadı"
-                : $"{BytesToGb(disk.UsedBytes):0.0} GB kullanılan / {BytesToGb(disk.FreeBytes):0.0} GB boş",
+            Disks = FormatDisks(disks),
 
             LastUpdatedText = DateTime.Now.ToString("HH:mm:ss")
         };
@@ -104,6 +99,33 @@ public sealed class SystemMonitorService : IDisposable
         return temperatureC.Value > 80
             ? SystemMetrics.WarningTemperatureBrush
             : SystemMetrics.NormalTemperatureBrush;
+    }
+
+    private static IReadOnlyList<DiskMetric> FormatDisks(IReadOnlyList<DiskUsage> disks)
+    {
+        if (disks.Count == 0)
+        {
+            return new[]
+            {
+                new DiskMetric
+                {
+                    Name = "Disk",
+                    UsageText = "Okunamadı",
+                    DetailsText = "Hazır disk bulunamadı"
+                }
+            };
+        }
+
+        return disks
+            .OrderBy(disk => disk.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(disk => new DiskMetric
+            {
+                Name = disk.Name,
+                UsedPercent = RoundPercent(disk.UsedPercent),
+                UsageText = $"{RoundPercent(disk.UsedPercent):0}%",
+                DetailsText = $"{BytesToGb(disk.UsedBytes):0.0} GB kullanılan / {BytesToGb(disk.FreeBytes):0.0} GB boş / {BytesToGb(disk.TotalBytes):0.0} GB toplam"
+            })
+            .ToList();
     }
 }
 

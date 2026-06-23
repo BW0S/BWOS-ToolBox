@@ -6,7 +6,7 @@ color 0a
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo HATA: Bu script yonetici olarak calistirilmalidir.
-    echo BWOS Toolbox icinden "Yonetici" butonunu kullanin.
+    echo BWOS Toolbox yonetici olarak acilmalidir.
     pause
     exit /b 1
 )

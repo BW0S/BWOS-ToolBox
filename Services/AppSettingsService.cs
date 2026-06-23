@@ -56,6 +56,18 @@ public sealed class AppSettingsService
         SettingsChanged?.Invoke();
     }
 
+    public void SetThemeMode(AppThemeMode mode)
+    {
+        if (Current.ThemeMode == mode)
+        {
+            return;
+        }
+
+        Current.ThemeMode = mode;
+        Save();
+        SettingsChanged?.Invoke();
+    }
+
     public void DisableCpuTemperatureMode(string reason)
     {
         Current.CpuTemperatureMode = CpuTemperatureMode.Off;

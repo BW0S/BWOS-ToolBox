@@ -2,67 +2,89 @@
 
 BWOS Toolbox, kurulum gerektirmeyen portable bir Windows araç kutusudur.
 
-Sürüm: v1.4
+Sürüm: v1.5
 
-## Ekran Görüntüsü
+## İndirme Seçenekleri
 
-> Ekran görüntüsü buraya eklenecek.
+### Önerilen: Normal Portable ZIP
 
-## Kullanım
+- Dosya: `BWOS_Toolbox_Portable_v1.5.zip`
+- ZIP dosyasını bir klasöre çıkarın.
+- `BWOSToolbox.exe` dosyasına çift tıklayın.
+- Bu paket en şeffaf ve önerilen dağıtım biçimidir.
 
-1. ZIP dosyasını bir klasöre çıkarın.
-2. `BWOSToolbox.exe` dosyasına çift tıklayın.
-3. İlk açılışta Windows UAC penceresi çıkar.
-4. UAC onaylandıktan sonra program yönetici yetkisiyle açılır.
-5. Araç kartlarındaki `Çalıştır` butonu ilgili BAT dosyasını yönetici yetkisiyle çalıştırır.
+### Alternatif: Self-Extract EXE
 
-Program açılışta hiçbir BAT dosyasını otomatik çalıştırmaz. BAT dosyaları sadece kullanıcı `Çalıştır` butonuna basarsa çalışır.
+- Dosya: `BWOS_Toolbox_SFX_v1.5.exe`
+- Tek dosya olarak indirilir.
+- İlk açılışta Windows UAC penceresi çıkar.
+- Runtime dosyası `%LOCALAPPDATA%\BWOS_Toolbox\Runtime` klasörüne yerleştirilir.
+- Kullanıcı ayarları `%LOCALAPPDATA%\BWOS_Toolbox\Ayarlar` klasöründe saklanır.
+- Loglar `%LOCALAPPDATA%\BWOS_Toolbox\Loglar` klasöründe saklanır.
+- BAT dosyaları `%LOCALAPPDATA%\BWOS_Toolbox\Batlar` klasöründe saklanır.
+- Varsayılan Ayarlar ve Batlar dosyaları yalnızca eksikse oluşturulur; mevcut kullanıcı dosyaları ezilmez.
+- Runtime sürümü değişmedikçe dosya her açılışta tekrar kopyalanmaz.
+- Kaldırmak için `%LOCALAPPDATA%\BWOS_Toolbox` klasörünü silebilirsiniz.
 
-## Araç Ekleme
+Uygulama kod imzasına sahip olmadığı için Windows SmartScreen uyarısı gösterebilir. Ana önerilen indirme normal portable ZIP paketidir.
 
+## Kullanım ve Yetki
+
+- Program yönetici izniyle açılır.
+- Araç kartlarındaki `Çalıştır` butonu ilgili BAT dosyasını yönetici yetkisiyle çalıştırır.
+- Program açılışta hiçbir BAT dosyasını otomatik çalıştırmaz.
+- BAT dosyaları yalnızca kullanıcı `Çalıştır` butonuna basarsa çalışır.
 - `Batlar` klasörüne sadece güvenilen `.bat` dosyaları eklenmelidir.
-- Araç adı, açıklama, kategori ve çalışma biçimi `Ayarlar/tools.json` dosyasından düzenlenebilir.
-- Uzun süren veya etkileşimli BAT dosyaları için `runInVisibleConsole` değeri `true` yapılabilir.
+
+## v1.5 Notları
+
+- Tema sistemindeki salt okunur WPF resource/brush açılış hatası düzeltildi.
+- Açık, Koyu ve Sistem tema seçenekleri korunur.
+- GPU watt gösterimi kaldırıldı.
+- CPU ve GPU kullanım yüzdesi ile sıcaklık bilgileri gösterilir.
+- Hazır ve erişilebilir birden fazla disk/sürücü gösterilir.
+- Araç kartlarında tek `Çalıştır` butonu bulunur.
+- Kapanış temizliği korunur.
 
 ## Ayarlar
 
-- `Genel` bölümünde log temizleme ve masaüstü kısayolu seçenekleri bulunur.
+- Araç adı, açıklama, kategori ve çalışma biçimi `Ayarlar/tools.json` dosyasından düzenlenebilir.
+- Uzun süren veya etkileşimli BAT dosyaları için `runInVisibleConsole` değeri `true` yapılabilir.
+- `Genel` bölümünde tema, log temizleme ve masaüstü kısayolu seçenekleri bulunur.
 - `Sistem İzleme` bölümünde CPU sıcaklığı modu yönetilir.
-- `Dosyalar` bölümünden `Batlar`, `Loglar` ve `Ayarlar/tools.json` dosyalarına ulaşılabilir.
-- `Hakkında` bölümünde sürüm ve uygulama bilgileri yer alır.
+- `Dosyalar` bölümünden Batlar, Loglar ve `Ayarlar/tools.json` dosyasına ulaşılabilir.
 
 ## Sistem Bilgileri
 
+- CPU kullanım yüzdesi ve CPU sıcaklığı gösterilir.
 - GPU bilgileri NVIDIA `nvidia-smi` üzerinden okunur.
+- GPU kullanım yüzdesi ve GPU sıcaklığı gösterilir.
 - CPU sıcaklığı güvenli kaynaklardan okunamazsa `CPU sensörü okunamadı` yazabilir.
-- Sistem bilgileri pencere açıldıktan sonra arka planda yüklenir.
+- Hazır ve erişilebilir tüm disk/sürücüler dashboard üzerinde gösterilir.
 
 ## Güvenlik
 
 - Program ağ ayarlarını otomatik değiştirmez.
 - Program DNS, IP, Proxy, Winsock, Firewall veya Hosts ayarlarına kendisi dokunmaz.
 - Program kernel driver kullanmaz ve `.sys` dosyası üretmez.
-- `Batlar` klasörüne eklenen üçüncü taraf BAT dosyaları kullanıcı sorumluluğundadır.
+- WinRing0, OpenLibSys ve LibreHardwareMonitor kullanılmaz.
+- Program Windows servisi oluşturmaz veya silmez.
 
 ## Build
 
 ```powershell
+dotnet clean
 dotnet build .\BWOSToolbox.csproj -c Release
 ```
 
-## Publish
+## Normal Portable Publish
 
 ```powershell
 dotnet publish .\BWOSToolbox.csproj -c Release -r win-x64 --self-contained true -o .\BWOS_Toolbox_Portable
 ```
 
-Final portable klasör beklenen yapı:
+## SFX Publish
 
-```text
-BWOS_Toolbox_Portable/
-  BWOSToolbox.exe
-  Batlar/
-  Ayarlar/
-  Loglar/
-  README.md
+```powershell
+dotnet publish .\BWOSToolbox.csproj -c Release -r win-x64 --self-contained true -p:SfxPackage=true -o .\BWOS_Toolbox_SFX_Publish
 ```

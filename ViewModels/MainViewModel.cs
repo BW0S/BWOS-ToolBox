@@ -68,6 +68,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             "30 gün"
         };
 
+        ThemeModes = new ObservableCollection<string>
+        {
+            "Koyu",
+            "Açık",
+            "Sistem"
+        };
+
         foreach (var action in _quickWindowsToolService.CreateDefaultActions())
         {
             QuickTools.Add(action);
@@ -103,6 +110,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<QuickToolAction> QuickTools { get; } = new();
     public ObservableCollection<string> CpuTemperatureModes { get; }
     public ObservableCollection<string> LogCleanupModes { get; }
+    public ObservableCollection<string> ThemeModes { get; }
     public ObservableCollection<LogEntry> ActivityLog { get; } = new();
 
     public RelayCommand SelectMenuCommand { get; }
@@ -172,6 +180,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsQuickToolsPageVisible => SelectedMenu == "Hızlı Araçlar";
     public bool IsSettingsPageVisible => SelectedMenu == "Ayarlar";
     public string AdvancedCpuSensorDescription => "CPU sıcaklığı bazı sistemlerde güvenli kaynaklardan okunamayabilir. Sorun yaşanırsa Kapalı moda alın.";
+    public LogService Log => _log;
 
     public string SelectedCpuTemperatureMode
     {
@@ -184,6 +193,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => LogCleanupModeToText(_appSettingsService.Current.LogCleanupMode);
         set => SetLogCleanupModeFromText(value);
     }
+
+    public string SelectedThemeMode
+    {
+        get => ThemeModeToText(_appSettingsService.Current.ThemeMode);
+        set => SetThemeModeFromText(value);
+    }
+
+    public AppThemeMode CurrentThemeMode => _appSettingsService.Current.ThemeMode;
+    public event Action<AppThemeMode>? ThemeChanged;
 
     public async Task InitializeAfterLoadedAsync()
     {
@@ -605,6 +623,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
             OnPropertyChanged(nameof(SelectedLogCleanupMode));
+            OnPropertyChanged(nameof(SelectedThemeMode));
         }
         else
         {
@@ -612,6 +631,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
                 OnPropertyChanged(nameof(SelectedLogCleanupMode));
+                OnPropertyChanged(nameof(SelectedThemeMode));
             });
         }
     }
@@ -658,6 +678,34 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             "7 gün" => LogCleanupMode.SevenDays,
             "30 gün" => LogCleanupMode.ThirtyDays,
             _ => LogCleanupMode.Off
+        };
+    }
+
+    private void SetThemeModeFromText(string? value)
+    {
+        var mode = TextToThemeMode(value);
+        _appSettingsService.SetThemeMode(mode);
+        ThemeChanged?.Invoke(mode);
+        OnPropertyChanged(nameof(SelectedThemeMode));
+    }
+
+    private static string ThemeModeToText(AppThemeMode mode)
+    {
+        return mode switch
+        {
+            AppThemeMode.Light => "Açık",
+            AppThemeMode.System => "Sistem",
+            _ => "Koyu"
+        };
+    }
+
+    private static AppThemeMode TextToThemeMode(string? text)
+    {
+        return text switch
+        {
+            "Açık" => AppThemeMode.Light,
+            "Sistem" => AppThemeMode.System,
+            _ => AppThemeMode.Dark
         };
     }
 

@@ -4,17 +4,21 @@ namespace BWOSToolbox.Services;
 
 public sealed class AppPaths
 {
-    public AppPaths(string? baseDirectory = null)
+    public const string DataRootEnvironmentVariable = "BWOS_TOOLBOX_DATA_ROOT";
+
+    public AppPaths(string? baseDirectory = null, string? dataDirectory = null)
     {
         BaseDirectory = Path.GetFullPath(baseDirectory ?? AppContext.BaseDirectory);
-        BatDirectory = Path.Combine(BaseDirectory, "Batlar");
-        SettingsDirectory = Path.Combine(BaseDirectory, "Ayarlar");
-        LogDirectory = Path.Combine(BaseDirectory, "Loglar");
+        DataDirectory = Path.GetFullPath(dataDirectory ?? ResolveDataDirectory());
+        BatDirectory = Path.Combine(DataDirectory, "Batlar");
+        SettingsDirectory = Path.Combine(DataDirectory, "Ayarlar");
+        LogDirectory = Path.Combine(DataDirectory, "Loglar");
         LibDirectory = Path.Combine(BaseDirectory, "Libs");
         ToolsConfigPath = Path.Combine(SettingsDirectory, "tools.json");
     }
 
     public string BaseDirectory { get; }
+    public string DataDirectory { get; }
     public string BatDirectory { get; }
     public string SettingsDirectory { get; }
     public string LogDirectory { get; }
@@ -27,6 +31,24 @@ public sealed class AppPaths
         Directory.CreateDirectory(SettingsDirectory);
         Directory.CreateDirectory(LogDirectory);
         Directory.CreateDirectory(LibDirectory);
+    }
+
+    public static string ResolveDataDirectory()
+    {
+        var configuredRoot = Environment.GetEnvironmentVariable(DataRootEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(configuredRoot))
+        {
+            return Path.GetFullPath(AppContext.BaseDirectory);
+        }
+
+        try
+        {
+            return Path.GetFullPath(Environment.ExpandEnvironmentVariables(configuredRoot));
+        }
+        catch
+        {
+            return Path.GetFullPath(AppContext.BaseDirectory);
+        }
     }
 }
 
