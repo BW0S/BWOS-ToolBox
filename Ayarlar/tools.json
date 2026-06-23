@@ -1,0 +1,27 @@
+﻿[
+  {
+    "file": "Windows_Cleaner.bat",
+    "name": "Windows Cleaner",
+    "description": "Temp, Windows Temp, Windows Update indirme önbelleği ve WER kalıntılarını temizler.",
+    "category": "Sistem Bakım",
+    "adminRecommended": true,
+    "runInVisibleConsole": true
+  },
+  {
+    "file": "Sistem_Dosya_Duzeltici.bat",
+    "name": "Windows Sistem Dosya Düzeltici",
+    "description": "DISM RestoreHealth ve SFC Scannow ile Windows sistem dosyalarını onarır.",
+    "category": "Sistem Bakım",
+    "adminRecommended": true,
+    "runInVisibleConsole": true
+  },
+  {
+    "file": "Tracert_Test.bat",
+    "name": "Tracert Test",
+    "description": "8.8.8.8 adresine sürekli tracert testi atar. Durdurmak için açılan pencereyi kapat.",
+    "category": "Ağ Testleri",
+    "adminRecommended": false,
+    "runInVisibleConsole": true
+  }
+]
+

@@ -1,0 +1,53 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BWOSToolbox</AssemblyName>
+    <RootNamespace>BWOSToolbox</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\bwos-programs.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="Assets\bwos-programs.ico" />
+    <None Remove="**\*.sys" />
+    <Content Remove="**\*.sys" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\bwos-programs.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Batlar\**\*.bat" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Ayarlar\tools.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Ayarlar\appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Loglar\.gitkeep" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Include="README.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="RemoveRuntimeDriverFilesFromPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <RuntimeDriverFiles Include="$(PublishDir)*.sys" />
+    </ItemGroup>
+    <MakeDir Directories="$(PublishDir)Loglar" />
+    <Delete Files="$(PublishDir)Loglar\.gitkeep" TreatErrorsAsWarnings="true" />
+    <Delete Files="@(RuntimeDriverFiles)" TreatErrorsAsWarnings="true" />
+  </Target>
+</Project>
+
