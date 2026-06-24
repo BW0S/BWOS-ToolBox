@@ -114,7 +114,7 @@ internal static class SfxBootstrap
     private static void WriteReadme(string dataRoot)
     {
         const string text =
-            "BWOS Toolbox SFX v1.5\r\n\r\n" +
+            "BWOS Toolbox SFX v1.6\r\n\r\n" +
             "Runtime: %LOCALAPPDATA%\\BWOS_Toolbox\\Runtime\r\n" +
             "Ayarlar, Loglar ve Batlar aynı BWOS_Toolbox klasöründe kalıcı tutulur.\r\n" +
             "Kaldırmak için %LOCALAPPDATA%\\BWOS_Toolbox klasörünü silebilirsiniz.\r\n";

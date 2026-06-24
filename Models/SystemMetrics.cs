@@ -24,6 +24,8 @@ public sealed class SystemMetrics
     {
         new DiskMetric()
     };
+    public string DiskSummaryText { get; init; } = "Yükleniyor...";
+    public string DiskDetailsText { get; init; } = "Disk bilgisi bekleniyor";
 
     public string LastUpdatedText { get; init; } = "Yükleniyor";
 }

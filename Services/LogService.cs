@@ -19,21 +19,30 @@ public sealed class LogService
     public event Action<LogEntry>? EntryWritten;
 
     public string CurrentLogFile => Path.Combine(_paths.LogDirectory, $"bwos-toolbox-{DateTime.Now:yyyy-MM-dd}.log");
+    public string ErrorLogFile => Path.Combine(_paths.LogDirectory, $"hata-{DateTime.Now:yyyy-MM-dd}.log");
+    public string TechnicalLogFile => Path.Combine(_paths.LogDirectory, $"teknik-{DateTime.Now:yyyy-MM-dd}.log");
 
     public void Info(string message)
     {
-        Write("Bilgi", message);
+        Write("Bilgi", message, message, showInActivity: true);
     }
 
     public void Warning(string message)
     {
-        Write("Uyarı", message);
+        Write("Uyarı", message, message, showInActivity: true);
     }
 
     public void Error(string message, Exception? exception = null)
     {
-        var text = exception is null ? message : $"{message}{Environment.NewLine}{exception}";
-        Write("Hata", text);
+        Write("Hata", message, message, showInActivity: true);
+        var errorText = exception is null ? message : $"{message}{Environment.NewLine}{exception}";
+        AppendToFile(ErrorLogFile, "Hata", errorText);
+    }
+
+    public void Technical(string message, Exception? exception = null)
+    {
+        var fileText = exception is null ? message : $"{message}{Environment.NewLine}{exception}";
+        AppendToFile(TechnicalLogFile, "Teknik", fileText);
     }
 
     public void WriteRawFile(string fileName, string content)
@@ -99,29 +108,46 @@ public sealed class LogService
         }
     }
 
-    private void Write(string level, string message)
+    private void Write(string level, string displayMessage, string fileMessage, bool showInActivity)
     {
         var entry = new LogEntry
         {
             Timestamp = DateTime.Now,
             Level = level,
-            Message = message
+            Message = displayMessage
         };
 
         try
         {
-            lock (_lock)
-            {
-                Directory.CreateDirectory(_paths.LogDirectory);
-                File.AppendAllText(CurrentLogFile, $"[{entry.Timestamp:yyyy-MM-dd HH:mm:ss}] [{level}] {message}{Environment.NewLine}");
-            }
+            AppendToFile(CurrentLogFile, level, fileMessage, entry.Timestamp);
         }
         catch
         {
             // UI logging should continue even if the disk log cannot be written.
         }
 
-        EntryWritten?.Invoke(entry);
+        if (showInActivity)
+        {
+            EntryWritten?.Invoke(entry);
+        }
+    }
+
+    private void AppendToFile(string path, string level, string message, DateTime? timestamp = null)
+    {
+        try
+        {
+            lock (_lock)
+            {
+                Directory.CreateDirectory(_paths.LogDirectory);
+                File.AppendAllText(
+                    path,
+                    $"[{timestamp ?? DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {message}{Environment.NewLine}");
+            }
+        }
+        catch
+        {
+            // Logging failures must not affect the application.
+        }
     }
 
     private static IReadOnlyList<string> ReadLastLines(string path, int maxLines)

@@ -78,7 +78,7 @@ public sealed class NvidiaSmiReader
             if (!_missingLogged)
             {
                 _missingLogged = true;
-                _log.Info("nvidia-smi bulunamadı veya çalıştırılamadı; GPU bilgisi okunamadı.");
+                _log.Technical("nvidia-smi bulunamadı veya çalıştırılamadı; GPU bilgisi desteklenmiyor.");
             }
 
             return null;

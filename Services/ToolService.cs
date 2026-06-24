@@ -59,7 +59,7 @@ public sealed class ToolService
         if (changed)
         {
             SaveTools(merged);
-            _log.Info("tools.json güncellendi.");
+            _log.Technical("tools.json güncellendi.");
         }
 
         return merged;

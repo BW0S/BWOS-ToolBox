@@ -68,6 +68,45 @@ public sealed class AppSettingsService
         SettingsChanged?.Invoke();
     }
 
+    public void SetAdvancedSensorConsent(bool value)
+    {
+        if (Current.AdvancedSensorConsent == value)
+        {
+            return;
+        }
+
+        Current.AdvancedSensorConsent = value;
+        Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public void SetSensorDebugEnabled(bool value)
+    {
+        if (Current.SensorDebugEnabled == value)
+        {
+            return;
+        }
+
+        Current.SensorDebugEnabled = value;
+        Save();
+        SettingsChanged?.Invoke();
+    }
+
+    public void SaveWindowPlacement(
+        double width,
+        double height,
+        double left,
+        double top,
+        bool maximized)
+    {
+        Current.WindowWidth = Math.Clamp(width, 1100, 3840);
+        Current.WindowHeight = Math.Clamp(height, 720, 2160);
+        Current.WindowLeft = left;
+        Current.WindowTop = top;
+        Current.WindowMaximized = maximized;
+        Save();
+    }
+
     public void DisableCpuTemperatureMode(string reason)
     {
         Current.CpuTemperatureMode = CpuTemperatureMode.Off;

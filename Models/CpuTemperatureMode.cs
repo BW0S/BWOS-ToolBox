@@ -4,6 +4,7 @@ public enum CpuTemperatureMode
 {
     Off,
     Safe,
-    Advanced
+    Advanced,
+    Automatic
 }
 

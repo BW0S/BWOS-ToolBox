@@ -1,8 +1,5 @@
-﻿using System.Globalization;
-using System.IO;
-using System.IO.MemoryMappedFiles;
+using System.Globalization;
 using System.Management;
-using System.Text;
 using BWOSToolbox.Models;
 
 namespace BWOSToolbox.Services;
@@ -14,16 +11,16 @@ public sealed class CpuTemperatureService : IDisposable
 
     private readonly AppSettingsService _settings;
     private readonly SensorDriverGuard _driverGuard;
-    private readonly LogService _log;
-    private readonly object _sync = new();
+    private readonly SemaphoreSlim _readGate = new(1, 1);
     private bool _disposed;
-    private bool _advancedWarningLogged;
 
-    public CpuTemperatureService(AppSettingsService settings, SensorDriverGuard driverGuard, LogService log)
+    public CpuTemperatureService(
+        AppSettingsService settings,
+        SensorDriverGuard driverGuard,
+        LogService log)
     {
         _settings = settings;
         _driverGuard = driverGuard;
-        _log = log;
 
         lock (InstancesLock)
         {
@@ -47,94 +44,169 @@ public sealed class CpuTemperatureService : IDisposable
         }
     }
 
-    public CpuTemperatureResult Read()
+    public async Task<CpuTemperatureResult> ReadAsync(CancellationToken cancellationToken = default)
     {
-        lock (_sync)
+        if (_disposed || !await _readGate.WaitAsync(0, cancellationToken))
         {
-            if (_disposed)
-            {
-                return CpuTemperatureResult.Unavailable();
-            }
+            return CpuTemperatureResult.Unavailable();
+        }
 
-            if (_driverGuard.DetectAndTryCleanupDriverFiles())
-            {
-                _settings.DisableCpuTemperatureMode("Uygulama klasöründe runtime driver dosyası algılandı.");
-                return CpuTemperatureResult.Unavailable();
-            }
+        var worker = Task.Run(ReadCurrentMode);
+        var timeout = Task.Delay(TimeSpan.FromMilliseconds(1400), cancellationToken);
+        var completed = await Task.WhenAny(worker, timeout);
 
-            return _settings.Current.CpuTemperatureMode switch
-            {
-                CpuTemperatureMode.Off => CpuTemperatureResult.Off(),
-                CpuTemperatureMode.Safe => ReadSafeSources(),
-                CpuTemperatureMode.Advanced => ReadAdvancedSources(),
-                _ => CpuTemperatureResult.Unavailable()
-            };
+        if (completed != worker)
+        {
+            _ = worker.ContinueWith(
+                _ => _readGate.Release(),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            _driverGuard.WriteDebug("CPU sıcaklığı okuması zaman aşımına uğradı.");
+            return CpuTemperatureResult.Unavailable();
+        }
+
+        try
+        {
+            return await worker;
+        }
+        finally
+        {
+            _readGate.Release();
         }
     }
 
     public void Dispose()
     {
-        lock (_sync)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            _driverGuard.DetectAndTryCleanupDriverFiles();
-            _driverGuard.WriteDriverLog("CPU sıcaklığı servisi kapatıldı.");
-        }
+        _disposed = true;
     }
 
-    private CpuTemperatureResult ReadSafeSources()
+    private CpuTemperatureResult ReadCurrentMode()
     {
-        var acpi = TryReadAcpiWmiTemperature();
-        if (acpi.HasValue)
+        if (_disposed)
         {
-            return CpuTemperatureResult.FromValue(acpi.Value, "WMI/ACPI");
+            return CpuTemperatureResult.Unavailable();
         }
 
-        var hwInfo = TryReadHwInfoSharedMemoryTemperature();
-        if (hwInfo.HasValue)
+        return _settings.Current.CpuTemperatureMode switch
         {
-            return CpuTemperatureResult.FromValue(hwInfo.Value, "HWiNFO Shared Memory");
+            CpuTemperatureMode.Off => CpuTemperatureResult.Off(),
+            CpuTemperatureMode.Safe => ReadSafeSources(),
+            CpuTemperatureMode.Advanced => ReadAdvancedSources(),
+            CpuTemperatureMode.Automatic => ReadAutomaticSources(),
+            _ => CpuTemperatureResult.Unavailable()
+        };
+    }
+
+    private CpuTemperatureResult ReadAutomaticSources()
+    {
+        var safe = ReadSafeSources();
+        if (safe.IsAvailable || !_settings.Current.AdvancedSensorConsent)
+        {
+            return safe;
         }
 
-        return CpuTemperatureResult.Unavailable();
+        return ReadAdvancedOnlySources();
     }
 
     private CpuTemperatureResult ReadAdvancedSources()
     {
-        if (!_advancedWarningLogged)
+        var advanced = ReadAdvancedOnlySources();
+        return advanced.IsAvailable ? advanced : ReadSafeSources();
+    }
+
+    private CpuTemperatureResult ReadSafeSources()
+    {
+        var value = TryReadAcpiWmiTemperature();
+        return value.HasValue
+            ? CpuTemperatureResult.FromValue(value.Value, "WMI/ACPI")
+            : CpuTemperatureResult.Unavailable();
+    }
+
+    private CpuTemperatureResult ReadAdvancedOnlySources()
+    {
+        var performanceValue = TryReadThermalZonePerformanceTemperature();
+        if (performanceValue.HasValue)
         {
-            _advancedWarningLogged = true;
-            _driverGuard.WriteDriverLog("Gelişmiş CPU sensör modu seçildi. Düşük seviye driver kullanan okuyucu bu sürümde yüklenmiyor.");
+            return CpuTemperatureResult.FromValue(performanceValue.Value, "Windows Thermal Zone");
         }
 
-        var safeResult = ReadSafeSources();
-        return safeResult.IsAvailable ? safeResult : CpuTemperatureResult.Unavailable();
+        var probeValue = TryReadCimTemperatureProbe();
+        return probeValue.HasValue
+            ? CpuTemperatureResult.FromValue(probeValue.Value, "Windows Temperature Probe")
+            : CpuTemperatureResult.Unavailable();
     }
 
     private double? TryReadAcpiWmiTemperature()
     {
         try
         {
-            var values = new List<double>();
-            using var searcher = new ManagementObjectSearcher("root\\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            using var searcher = new ManagementObjectSearcher(
+                "root\\WMI",
+                "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            return ReadMaximum(searcher, "CurrentTemperature", ConvertTenthsKelvin);
+        }
+        catch (Exception exception)
+        {
+            _driverGuard.WriteDebug($"WMI/ACPI okunamadı: {exception.Message}");
+            return null;
+        }
+    }
 
+    private double? TryReadThermalZonePerformanceTemperature()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "root\\CIMV2",
+                "SELECT Temperature, HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation");
+
+            var values = new List<double>();
             foreach (ManagementObject item in searcher.Get())
             {
-                if (item["CurrentTemperature"] is null)
+                AddConvertedValue(values, item["HighPrecisionTemperature"], ConvertTenthsKelvin);
+                AddConvertedValue(values, item["Temperature"], ConvertKelvin);
+            }
+
+            return values.Count == 0 ? null : values.Max();
+        }
+        catch (Exception exception)
+        {
+            _driverGuard.WriteDebug($"Windows Thermal Zone okunamadı: {exception.Message}");
+            return null;
+        }
+    }
+
+    private double? TryReadCimTemperatureProbe()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "root\\CIMV2",
+                "SELECT CurrentReading FROM Win32_TemperatureProbe");
+
+            var values = new List<double>();
+            foreach (ManagementObject item in searcher.Get())
+            {
+                if (item["CurrentReading"] is null)
                 {
                     continue;
                 }
 
-                var rawKelvinTenths = Convert.ToDouble(item["CurrentTemperature"], CultureInfo.InvariantCulture);
-                var celsius = rawKelvinTenths / 10.0 - 273.15;
-                if (celsius is > 0 and < 130)
+                var raw = Convert.ToDouble(item["CurrentReading"], CultureInfo.InvariantCulture);
+                var candidates = new[]
                 {
-                    values.Add(celsius);
+                    raw / 10.0,
+                    raw - 273.15,
+                    raw / 10.0 - 273.15
+                };
+                var valid = candidates
+                    .Where(IsValidTemperature)
+                    .Select(value => (double?)value)
+                    .FirstOrDefault();
+                if (valid.HasValue)
+                {
+                    values.Add(valid.Value);
                 }
             }
 
@@ -142,199 +214,59 @@ public sealed class CpuTemperatureService : IDisposable
         }
         catch (Exception exception)
         {
-            _driverGuard.WriteDriverLog($"WMI/ACPI CPU sıcaklığı okunamadı: {exception.Message}");
+            _driverGuard.WriteDebug($"Windows Temperature Probe okunamadı: {exception.Message}");
             return null;
         }
     }
 
-    private double? TryReadHwInfoSharedMemoryTemperature()
+    private static double? ReadMaximum(
+        ManagementObjectSearcher searcher,
+        string propertyName,
+        Func<double, double> converter)
     {
-        try
+        var values = new List<double>();
+        foreach (ManagementObject item in searcher.Get())
         {
-            using var mappedFile = MemoryMappedFile.OpenExisting("Global\\HWiNFO_SENS_SM2", MemoryMappedFileRights.Read);
-            using var accessor = mappedFile.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
-
-            if (accessor.Capacity < 64 || accessor.Capacity > int.MaxValue)
-            {
-                return null;
-            }
-
-            var buffer = new byte[(int)accessor.Capacity];
-            accessor.ReadArray(0, buffer, 0, buffer.Length);
-
-            var header = HwInfoHeader.TryRead(buffer);
-            if (header is null || !header.Value.IsSane(buffer.Length))
-            {
-                return null;
-            }
-
-            var sensorNames = ReadHwInfoSensorNames(buffer, header.Value);
-            var candidates = ReadHwInfoTemperatureReadings(buffer, header.Value, sensorNames)
-                .OrderBy(candidate => candidate.Rank)
-                .ThenByDescending(candidate => candidate.Value)
-                .ToList();
-
-            return candidates.Count == 0 ? null : candidates[0].Value;
+            AddConvertedValue(values, item[propertyName], converter);
         }
-        catch (FileNotFoundException)
+
+        return values.Count == 0 ? null : values.Max();
+    }
+
+    private static void AddConvertedValue(
+        ICollection<double> values,
+        object? rawValue,
+        Func<double, double> converter)
+    {
+        if (rawValue is null)
         {
-            return null;
+            return;
         }
-        catch (Exception exception)
+
+        var raw = Convert.ToDouble(rawValue, CultureInfo.InvariantCulture);
+        var celsius = converter(raw);
+        if (IsValidTemperature(celsius))
         {
-            _driverGuard.WriteDriverLog($"HWiNFO Shared Memory okunamadı: {exception.Message}");
-            return null;
+            values.Add(celsius);
         }
     }
 
-    private static Dictionary<uint, string> ReadHwInfoSensorNames(byte[] buffer, HwInfoHeader header)
+    private static double ConvertTenthsKelvin(double value)
     {
-        var sensors = new Dictionary<uint, string>();
-
-        for (uint i = 0; i < header.SensorCount; i++)
-        {
-            var offset = checked((int)(header.SensorOffset + i * header.SensorElementSize));
-            if (offset + 264 > buffer.Length)
-            {
-                break;
-            }
-
-            var name = ReadNullTerminatedString(buffer, offset + 8, 128);
-            if (!string.IsNullOrWhiteSpace(name))
-            {
-                sensors[i] = name;
-            }
-        }
-
-        return sensors;
+        return value / 10.0 - 273.15;
     }
 
-    private static IEnumerable<HwInfoTemperatureCandidate> ReadHwInfoTemperatureReadings(byte[] buffer, HwInfoHeader header, Dictionary<uint, string> sensorNames)
+    private static double ConvertKelvin(double value)
     {
-        for (uint i = 0; i < header.ReadingCount; i++)
-        {
-            var offset = checked((int)(header.ReadingOffset + i * header.ReadingElementSize));
-            if (offset + 300 > buffer.Length)
-            {
-                break;
-            }
-
-            var readingType = BitConverter.ToUInt32(buffer, offset);
-            if (readingType != 1)
-            {
-                continue;
-            }
-
-            var sensorIndex = BitConverter.ToUInt32(buffer, offset + 4);
-            var label = ReadNullTerminatedString(buffer, offset + 12, 128);
-            var unit = ReadNullTerminatedString(buffer, offset + 268, 16);
-            var valueOffset = offset + 284;
-
-            if (valueOffset + sizeof(double) > buffer.Length)
-            {
-                continue;
-            }
-
-            var value = BitConverter.ToDouble(buffer, valueOffset);
-            sensorNames.TryGetValue(sensorIndex, out var sensorName);
-            var combinedName = $"{sensorName} {label}";
-
-            if (!IsCpuTemperatureName(combinedName) || !IsCelsiusUnit(unit) || value is <= 0 or >= 130)
-            {
-                continue;
-            }
-
-            yield return new HwInfoTemperatureCandidate(value, RankCpuTemperatureName(combinedName));
-        }
+        return value - 273.15;
     }
 
-    private static bool IsCpuTemperatureName(string name)
+    private static bool IsValidTemperature(double value)
     {
-        var lower = name.ToLowerInvariant();
-        return (lower.Contains("cpu") || lower.Contains("core") || lower.Contains("package") || lower.Contains("tctl") || lower.Contains("tdie"))
-            && !lower.Contains("gpu")
-            && !lower.Contains("ssd")
-            && !lower.Contains("drive");
-    }
-
-    private static bool IsCelsiusUnit(string unit)
-    {
-        return unit.Contains("c", StringComparison.OrdinalIgnoreCase) || unit.Contains("°", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static int RankCpuTemperatureName(string name)
-    {
-        var lower = name.ToLowerInvariant();
-        if (lower.Contains("package"))
-        {
-            return 0;
-        }
-
-        if (lower.Contains("tctl") || lower.Contains("tdie"))
-        {
-            return 1;
-        }
-
-        if (lower.Contains("core max") || lower.Contains("max"))
-        {
-            return 2;
-        }
-
-        if (lower.Contains("core"))
-        {
-            return 3;
-        }
-
-        return lower.Contains("cpu") ? 4 : 9;
-    }
-
-    private static string ReadNullTerminatedString(byte[] buffer, int offset, int length)
-    {
-        var end = offset;
-        var max = Math.Min(offset + length, buffer.Length);
-        while (end < max && buffer[end] != 0)
-        {
-            end++;
-        }
-
-        return Encoding.Default.GetString(buffer, offset, end - offset).Trim();
-    }
-
-    private readonly record struct HwInfoTemperatureCandidate(double Value, int Rank);
-
-    private readonly record struct HwInfoHeader(
-        uint SensorOffset,
-        uint SensorElementSize,
-        uint SensorCount,
-        uint ReadingOffset,
-        uint ReadingElementSize,
-        uint ReadingCount)
-    {
-        public static HwInfoHeader? TryRead(byte[] buffer)
-        {
-            if (buffer.Length < 44)
-            {
-                return null;
-            }
-
-            return new HwInfoHeader(
-                BitConverter.ToUInt32(buffer, 20),
-                BitConverter.ToUInt32(buffer, 24),
-                BitConverter.ToUInt32(buffer, 28),
-                BitConverter.ToUInt32(buffer, 32),
-                BitConverter.ToUInt32(buffer, 36),
-                BitConverter.ToUInt32(buffer, 40));
-        }
-
-        public bool IsSane(int length)
-        {
-            return SensorOffset < length
-                && ReadingOffset < length
-                && SensorElementSize >= 264
-                && ReadingElementSize >= 292
-                && SensorCount < 4096
-                && ReadingCount < 16384;
-        }
+        return !double.IsNaN(value)
+            && !double.IsInfinity(value)
+            && value >= 0
+            && value <= 120;
     }
 }
 
@@ -365,5 +297,3 @@ public sealed class CpuTemperatureResult
         return new CpuTemperatureResult { IsOff = true };
     }
 }
-
-

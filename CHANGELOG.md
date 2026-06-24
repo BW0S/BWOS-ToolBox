@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.6
+
+- Dashboard arayüzü kompakt ve responsive olacak şekilde yeniden düzenlendi.
+- Varsayılan pencere boyutu ve minimum pencere boyutu iyileştirildi.
+- Pencere boyutu, konumu ve büyütülmüş durumu kaydedilir hale getirildi.
+- BAT araç kartları normal pencere boyutunda kesilmeden görünür hale getirildi.
+- Disk kartları kompakt yatay mini kartlara dönüştürüldü.
+- İşlem geçmişi GridSplitter ile büyütülebilir hale getirildi.
+- Sağ hızlı araçlar paneli daraltılabilir ve dar pencerelerde otomatik kompakt hale getirildi.
+- CPU sıcaklığı modları Kapalı / Güvenli / Gelişmiş / Otomatik olarak düzenlendi.
+- Gelişmiş sensör modu kullanıcı onayına bağlandı ve ek Windows termal kaynakları eklendi.
+- Sensör debug logu varsayılan kapalı ve ayrı `SensorDebug.log` dosyasına alındı.
+- Normal log, hata logu ve teknik süreç logu ayrıldı.
+- BAT engelleme hataları kullanıcı dostu mesaja çevrildi.
+- Tema sistemi mevcut yeni brush oluşturma yöntemiyle korundu.
+- GPU/CPU watt göstergeleri kaldırılmış halde korundu.
+- Kernel driver, `.sys` ve kalıcı servis eklenmedi.
+
 ## v1.5
 
 - Normal portable ZIP korunurken alternatif self-extract EXE paketi eklendi.

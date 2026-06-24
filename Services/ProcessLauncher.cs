@@ -44,18 +44,26 @@ public sealed class ProcessLauncher
 
         try
         {
-            Process.Start(startInfo);
-            _log.Info($"{tool.Name} görünür konsolda başlatıldı.");
+            if (Process.Start(startInfo) is null)
+            {
+                throw new InvalidOperationException("BAT işlemi başlatılamadı.");
+            }
+
+            _log.Technical($"{tool.Name} görünür konsolda başlatıldı.");
+        }
+        catch (Win32Exception exception) when (IsPolicyBlocked(exception))
+        {
+            throw new BatchBlockedException("BAT dosyası Windows güvenlik ilkesi nedeniyle engellendi.", exception);
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            _log.Warning($"{tool.Name} için UAC isteği iptal edildi.");
+            throw new OperationCanceledException($"{tool.Name} başlatma isteği iptal edildi.", exception);
         }
     }
 
     private async Task RunHiddenBatchAsync(ToolDefinition tool, string batPath, CancellationToken cancellationToken)
     {
-        _log.Info($"{tool.Name} gizli işlem olarak başlatılıyor.");
+        _log.Technical($"{tool.Name} gizli işlem olarak başlatılıyor.");
 
         var startInfo = new ProcessStartInfo
         {
@@ -69,7 +77,14 @@ public sealed class ProcessLauncher
         };
 
         using var process = new Process { StartInfo = startInfo };
-        process.Start();
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception exception) when (IsPolicyBlocked(exception))
+        {
+            throw new BatchBlockedException("BAT dosyası Windows güvenlik ilkesi nedeniyle engellendi.", exception);
+        }
 
         var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
@@ -81,16 +96,21 @@ public sealed class ProcessLauncher
 
         if (!string.IsNullOrWhiteSpace(output))
         {
-            _log.Info($"{tool.Name} çıktı:{Environment.NewLine}{TrimForLog(output)}");
+            _log.Technical($"{tool.Name} çıktı:{Environment.NewLine}{TrimForLog(output)}");
         }
 
         if (!string.IsNullOrWhiteSpace(error))
         {
-            _log.Warning($"{tool.Name} hata çıktısı:{Environment.NewLine}{TrimForLog(error)}");
+            _log.Technical($"{tool.Name} hata çıktısı:{Environment.NewLine}{TrimForLog(error)}");
         }
 
         var result = process.ExitCode == 0 ? "tamamlandı" : $"çıkış kodu {process.ExitCode} ile bitti";
-        _log.Info($"{tool.Name} {result}.");
+        _log.Technical($"{tool.Name} {result}.");
+    }
+
+    private static bool IsPolicyBlocked(Win32Exception exception)
+    {
+        return exception.NativeErrorCode is 455 or 4558;
     }
 
     private static string TrimForLog(string text)

@@ -25,11 +25,17 @@ public sealed class SystemMonitorService : IDisposable
         var cpuUsage = _usageReader.ReadCpuUsagePercent();
         var memory = _usageReader.ReadMemoryUsage();
         var disks = _usageReader.ReadDiskUsages();
-        var cpuTemperatureTask = Task.Run(() => _cpuTemperatureService.Read(), cancellationToken);
+        var cpuTemperatureTask = _cpuTemperatureService.ReadAsync(cancellationToken);
         var nvidiaTask = _nvidiaSmiReader.TryReadAsync(cancellationToken);
 
+        await Task.WhenAll(cpuTemperatureTask, nvidiaTask);
         var cpuTemperature = await cpuTemperatureTask;
         var nvidia = await nvidiaTask;
+        var gpuTemperature = ValidateTemperature(nvidia?.TemperatureC);
+        var formattedDisks = FormatDisks(disks);
+        var totalDiskBytes = disks.Aggregate<DiskUsage, ulong>(0, (current, disk) => current + disk.TotalBytes);
+        var usedDiskBytes = disks.Aggregate<DiskUsage, ulong>(0, (current, disk) => current + disk.UsedBytes);
+        var diskPercent = totalDiskBytes == 0 ? 0 : usedDiskBytes * 100d / totalDiskBytes;
 
         return new SystemMetrics
         {
@@ -39,15 +45,19 @@ public sealed class SystemMonitorService : IDisposable
             CpuTemperatureBrush = TemperatureBrush(cpuTemperature.Celsius),
 
             GpuUsagePercent = RoundPercent(nvidia?.UsagePercent ?? 0),
-            GpuUsageText = nvidia?.UsagePercent is double gpuUsage ? $"{RoundPercent(gpuUsage):0}%" : "GPU okunamadı",
-            GpuTemperatureText = nvidia?.TemperatureC is double gpuTemperature ? $"{gpuTemperature:0}°C" : "GPU sıcaklığı okunamadı",
-            GpuTemperatureBrush = TemperatureBrush(nvidia?.TemperatureC),
+            GpuUsageText = nvidia?.UsagePercent is double gpuUsage ? $"{RoundPercent(gpuUsage):0}%" : "Desteklenmiyor",
+            GpuTemperatureText = gpuTemperature is double validGpuTemperature ? $"{validGpuTemperature:0}°C" : "Okunamadı",
+            GpuTemperatureBrush = TemperatureBrush(gpuTemperature),
 
             RamUsagePercent = RoundPercent(memory.UsedPercent),
             RamUsageText = $"{RoundPercent(memory.UsedPercent):0}%",
             RamDetailsText = $"{BytesToGb(memory.UsedBytes):0.0} / {BytesToGb(memory.TotalBytes):0.0} GB",
 
-            Disks = FormatDisks(disks),
+            Disks = formattedDisks,
+            DiskSummaryText = disks.Count == 0 ? "Okunamadı" : $"{disks.Count} sürücü",
+            DiskDetailsText = disks.Count == 0
+                ? "Hazır disk bulunamadı"
+                : $"{RoundPercent(diskPercent):0}% kullanılan · {BytesToGb(usedDiskBytes):0} / {BytesToGb(totalDiskBytes):0} GB",
 
             LastUpdatedText = DateTime.Now.ToString("HH:mm:ss")
         };
@@ -99,6 +109,11 @@ public sealed class SystemMonitorService : IDisposable
         return temperatureC.Value > 80
             ? SystemMetrics.WarningTemperatureBrush
             : SystemMetrics.NormalTemperatureBrush;
+    }
+
+    private static double? ValidateTemperature(double? value)
+    {
+        return value is >= 0 and <= 120 ? value : null;
     }
 
     private static IReadOnlyList<DiskMetric> FormatDisks(IReadOnlyList<DiskUsage> disks)

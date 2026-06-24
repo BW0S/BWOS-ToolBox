@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 
 namespace BWOSToolbox.Services;
 
@@ -6,38 +6,27 @@ public sealed class SensorDriverGuard
 {
     private readonly AppPaths _paths;
     private readonly LogService _log;
-    private readonly string _driverLogPath;
-    private bool _cleanStateLogged;
+    private readonly Func<bool> _isDebugEnabled;
+    private readonly string _debugLogPath;
 
-    public SensorDriverGuard(AppPaths paths, LogService log)
+    public SensorDriverGuard(AppPaths paths, LogService log, Func<bool>? isDebugEnabled = null)
     {
         _paths = paths;
         _log = log;
-        _driverLogPath = Path.Combine(_paths.LogDirectory, "SensorDriver.log");
+        _isDebugEnabled = isDebugEnabled ?? (() => false);
+        _debugLogPath = Path.Combine(_paths.LogDirectory, "SensorDebug.log");
     }
 
-    public string DriverLogPath => _driverLogPath;
+    public string DebugLogPath => _debugLogPath;
 
     public bool DetectAndTryCleanupDriverFiles()
     {
-        _paths.EnsureDirectories();
-
-        var driverFiles = Directory
-            .EnumerateFiles(_paths.BaseDirectory, "*.sys", SearchOption.TopDirectoryOnly)
-            .ToList();
-
+        var driverFiles = EnumerateDriverFiles().ToList();
         if (driverFiles.Count == 0)
         {
-            if (!_cleanStateLogged)
-            {
-                _cleanStateLogged = true;
-                WriteDriverLog("Uygulama klasöründe runtime driver dosyası bulunmadı.");
-            }
-
             return false;
         }
 
-        _cleanStateLogged = false;
         foreach (var file in driverFiles)
         {
             TryDelete(file);
@@ -46,44 +35,142 @@ public sealed class SensorDriverGuard
         return true;
     }
 
-    public void WriteDriverLog(string message)
+    public bool ResetSensorRuntime()
+    {
+        var success = true;
+
+        if (Directory.Exists(_paths.SensorRuntimeDirectory))
+        {
+            IEnumerable<string> runtimeFiles;
+            try
+            {
+                runtimeFiles = Directory
+                    .EnumerateFiles(_paths.SensorRuntimeDirectory, "*", SearchOption.AllDirectories)
+                    .OrderByDescending(path => path.Length)
+                    .ToList();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                WriteDebug($"SensorRuntime listelenemedi: {exception.Message}", force: true);
+                return false;
+            }
+
+            foreach (var file in runtimeFiles)
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    success = false;
+                    WriteDebug($"{Path.GetFileName(file)} temizlenemedi: {exception.Message}", force: true);
+                }
+            }
+        }
+
+        try
+        {
+            if (Directory.Exists(_paths.SensorRuntimeDirectory))
+            {
+                Directory.Delete(_paths.SensorRuntimeDirectory, recursive: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            success = false;
+            WriteDebug($"SensorRuntime klasörü temizlenemedi: {exception.Message}", force: true);
+        }
+
+        return success;
+    }
+
+    public void EnsureDebugLog()
     {
         try
         {
-            _paths.EnsureDirectories();
-            File.AppendAllText(_driverLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+            Directory.CreateDirectory(_paths.LogDirectory);
+            if (!File.Exists(_debugLogPath))
+            {
+                File.WriteAllText(_debugLogPath, "BWOS Toolbox Sensor Debug Log" + Environment.NewLine);
+            }
         }
         catch (Exception exception)
         {
-            _log.Error("SensorDriver.log yazılamadı.", exception);
+            _log.Error("SensorDebug.log oluşturulamadı.", exception);
         }
     }
 
-    private void TryDelete(string file)
+    public void WriteDebug(string message, bool force = false)
+    {
+        if (!force && !_isDebugEnabled())
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_paths.LogDirectory);
+            File.AppendAllText(_debugLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+        }
+        catch (Exception exception)
+        {
+            _log.Technical("Sensor debug logu yazılamadı.", exception);
+        }
+    }
+
+    private IEnumerable<string> EnumerateDriverFiles()
+    {
+        foreach (var directory in new[] { _paths.BaseDirectory, _paths.SensorRuntimeDirectory })
+        {
+            if (!Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            IEnumerable<string> files;
+            try
+            {
+                files = Directory.EnumerateFiles(directory, "*.sys", SearchOption.TopDirectoryOnly).ToList();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                WriteDebug($"{directory} sürücü taraması başarısız: {exception.Message}");
+                continue;
+            }
+
+            foreach (var file in files)
+            {
+                yield return file;
+            }
+        }
+    }
+
+    private bool TryDelete(string file)
     {
         var fileName = Path.GetFileName(file);
-        WriteDriverLog($"Runtime driver dosyası algılandı: {fileName}");
+        WriteDebug($"Beklenmeyen sensör sürücüsü algılandı: {fileName}", force: true);
 
         for (var attempt = 1; attempt <= 5; attempt++)
         {
             try
             {
                 File.Delete(file);
-                WriteDriverLog($"Runtime driver dosyası silindi: {fileName}");
-                return;
+                WriteDebug($"Sensör sürücüsü silindi: {fileName}", force: true);
+                return true;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 if (attempt == 5)
                 {
-                    WriteDriverLog($"Runtime driver dosyası silinemedi: {fileName}. Hata: {exception.Message}");
-                    return;
+                    WriteDebug($"Sensör sürücüsü silinemedi: {fileName}. {exception.Message}", force: true);
+                    return false;
                 }
 
                 Thread.Sleep(150);
             }
         }
+
+        return false;
     }
 }
-
-

@@ -13,6 +13,7 @@ public sealed class AppPaths
         BatDirectory = Path.Combine(DataDirectory, "Batlar");
         SettingsDirectory = Path.Combine(DataDirectory, "Ayarlar");
         LogDirectory = Path.Combine(DataDirectory, "Loglar");
+        SensorRuntimeDirectory = Path.Combine(DataDirectory, "SensorRuntime");
         LibDirectory = Path.Combine(BaseDirectory, "Libs");
         ToolsConfigPath = Path.Combine(SettingsDirectory, "tools.json");
     }
@@ -22,6 +23,7 @@ public sealed class AppPaths
     public string BatDirectory { get; }
     public string SettingsDirectory { get; }
     public string LogDirectory { get; }
+    public string SensorRuntimeDirectory { get; }
     public string LibDirectory { get; }
     public string ToolsConfigPath { get; }
 

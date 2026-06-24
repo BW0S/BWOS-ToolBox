@@ -33,13 +33,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _statusText = "Sistem bilgileri yükleniyor...";
     private bool _hasVisibleTools;
     private SystemMetrics _metrics = new();
+    private bool _isQuickToolsPanelExpanded = true;
+    private bool _quickToolsUserExpanded = true;
+    private bool _quickToolsAutoCompact;
+    private string _toastText = "";
+    private bool _isToastVisible;
+    private readonly DispatcherTimer _toastTimer;
 
     public MainViewModel()
     {
         _paths = new AppPaths();
         _log = new LogService(_paths);
         _appSettingsService = new AppSettingsService(_paths, _log);
-        _sensorDriverGuard = new SensorDriverGuard(_paths, _log);
+        _sensorDriverGuard = new SensorDriverGuard(
+            _paths,
+            _log,
+            () => _appSettingsService.Current.SensorDebugEnabled);
         _toolService = new ToolService(_paths, _log);
         _processLauncher = new ProcessLauncher(_paths, _log);
         _quickWindowsToolService = new QuickWindowsToolService(_log);
@@ -58,7 +67,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             "Kapalı",
             "Güvenli",
-            "Gelişmiş"
+            "Gelişmiş",
+            "Otomatik"
         };
 
         LogCleanupModes = new ObservableCollection<string>
@@ -85,6 +95,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         SelectMenuCommand = new RelayCommand(parameter => SelectMenu(parameter?.ToString() ?? "Tüm Araçlar"));
         RefreshToolsCommand = new RelayCommand(_ => _ = RefreshToolsAsync());
+        RefreshDashboardCommand = new RelayCommand(_ => _ = RefreshDashboardAsync());
         RunToolCommand = new AsyncRelayCommand(parameter => RunToolAsync(parameter as ToolItemViewModel), parameter => parameter is ToolItemViewModel);
         RunQuickToolCommand = new RelayCommand(parameter => RunQuickTool(parameter as QuickToolAction), parameter => parameter is QuickToolAction);
         OpenBatFolderCommand = new RelayCommand(_ => OpenPath(_paths.BatDirectory));
@@ -93,6 +104,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenSensorDebugLogCommand = new RelayCommand(_ => OpenSensorDebugLog());
         ResetSensorModeCommand = new RelayCommand(_ => ResetSensorMode());
         CreateDesktopShortcutCommand = new RelayCommand(_ => CreateDesktopShortcut());
+        ClearSearchCommand = new RelayCommand(_ => SearchText = "");
+        ClearActivityLogCommand = new RelayCommand(_ => ActivityLog.Clear());
+        ToggleQuickToolsPanelCommand = new RelayCommand(_ => ToggleQuickToolsPanel());
 
         _log.EntryWritten += OnLogEntryWritten;
         _appSettingsService.SettingsChanged += OnSettingsChanged;
@@ -102,6 +116,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Interval = TimeSpan.FromSeconds(2)
         };
         _monitorTimer.Tick += async (_, _) => await RefreshMetricsAsync();
+
+        _toastTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            IsToastVisible = false;
+        };
     }
 
     public ObservableCollection<string> SidebarItems { get; }
@@ -115,6 +139,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public RelayCommand SelectMenuCommand { get; }
     public RelayCommand RefreshToolsCommand { get; }
+    public RelayCommand RefreshDashboardCommand { get; }
     public AsyncRelayCommand RunToolCommand { get; }
     public RelayCommand RunQuickToolCommand { get; }
     public RelayCommand OpenBatFolderCommand { get; }
@@ -123,6 +148,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand OpenSensorDebugLogCommand { get; }
     public RelayCommand ResetSensorModeCommand { get; }
     public RelayCommand CreateDesktopShortcutCommand { get; }
+    public RelayCommand ClearSearchCommand { get; }
+    public RelayCommand ClearActivityLogCommand { get; }
+    public RelayCommand ToggleQuickToolsPanelCommand { get; }
 
     public string SelectedMenu
     {
@@ -170,8 +198,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _hasVisibleTools, value);
     }
 
+    public bool IsQuickToolsPanelExpanded
+    {
+        get => _isQuickToolsPanelExpanded;
+        private set => SetProperty(ref _isQuickToolsPanelExpanded, value);
+    }
+
+    public string ToastText
+    {
+        get => _toastText;
+        private set => SetProperty(ref _toastText, value);
+    }
+
+    public bool IsToastVisible
+    {
+        get => _isToastVisible;
+        private set => SetProperty(ref _isToastVisible, value);
+    }
+
     public bool IsRunningAsAdmin => IsAdministrator();
     public string AdminStatusText => IsRunningAsAdmin ? "Admin: Aktif" : "Admin: Pasif";
+    public string ToolCountText => $"{Tools.Count} araç";
+    public string ThemeStatusText => $"Tema: {SelectedThemeMode}";
+    public string SensorModeStatusText => $"Sensör: {SelectedCpuTemperatureMode}";
     public string PageTitle => SelectedMenu is "Ayarlar" or "Hızlı Araçlar" ? SelectedMenu : "Dashboard";
     public string BatDirectory => _paths.BatDirectory;
     public string LogDirectory => _paths.LogDirectory;
@@ -179,8 +228,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsToolsPageVisible => SelectedMenu is not "Ayarlar" and not "Hızlı Araçlar";
     public bool IsQuickToolsPageVisible => SelectedMenu == "Hızlı Araçlar";
     public bool IsSettingsPageVisible => SelectedMenu == "Ayarlar";
-    public string AdvancedCpuSensorDescription => "CPU sıcaklığı bazı sistemlerde güvenli kaynaklardan okunamayabilir. Sorun yaşanırsa Kapalı moda alın.";
+    public string AdvancedCpuSensorDescription => "Gelişmiş sensör modu bazı sistemlerde düşük seviye sensör erişimi kullanabilir. Sorun yaşarsanız bu modu kapatabilirsiniz.";
     public LogService Log => _log;
+    public AppSettings CurrentSettings => _appSettingsService.Current;
+
+    public bool IsSensorDebugEnabled
+    {
+        get => _appSettingsService.Current.SensorDebugEnabled;
+        set
+        {
+            if (_appSettingsService.Current.SensorDebugEnabled == value)
+            {
+                return;
+            }
+
+            _appSettingsService.SetSensorDebugEnabled(value);
+            _log.Info(value ? "Sensör debug logu açıldı." : "Sensör debug logu kapatıldı.");
+            OnPropertyChanged();
+        }
+    }
 
     public string SelectedCpuTemperatureMode
     {
@@ -202,6 +268,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public AppThemeMode CurrentThemeMode => _appSettingsService.Current.ThemeMode;
     public event Action<AppThemeMode>? ThemeChanged;
+
+    public void SaveWindowPlacement(
+        double width,
+        double height,
+        double left,
+        double top,
+        bool maximized)
+    {
+        try
+        {
+            _appSettingsService.SaveWindowPlacement(width, height, left, top, maximized);
+        }
+        catch (Exception exception)
+        {
+            _log.Technical("Pencere konumu kaydedilemedi.", exception);
+        }
+    }
+
+    public void SetQuickToolsAutoCompact(bool compact)
+    {
+        _quickToolsAutoCompact = compact;
+        IsQuickToolsPanelExpanded = !compact && _quickToolsUserExpanded;
+    }
 
     public async Task InitializeAfterLoadedAsync()
     {
@@ -261,6 +350,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _disposed = true;
         _monitorCancellation.Cancel();
         _monitorTimer.Stop();
+        _toastTimer.Stop();
         _log.EntryWritten -= OnLogEntryWritten;
         _appSettingsService.SettingsChanged -= OnSettingsChanged;
         _systemMonitorService.Dispose();
@@ -285,6 +375,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             RefreshFilter();
+            OnPropertyChanged(nameof(ToolCountText));
             StatusText = Tools.Count == 0
                 ? "Batlar klasörüne .bat dosyası ekle"
                 : $"{Tools.Count} araç yüklendi";
@@ -349,11 +440,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StatusText = $"{tool.Name} başlatılıyor";
             await _processLauncher.RunBatchAsync(tool.Definition);
             StatusText = $"{tool.Name} başlatıldı";
+            _log.Info($"{tool.Name} çalıştırıldı.");
+            ShowToast($"{tool.Name} başlatıldı.");
+        }
+        catch (BatchBlockedException)
+        {
+            const string shortMessage = "BAT dosyası Windows güvenlik ilkesi nedeniyle engellendi.";
+            const string userMessage = "Windows bu BAT dosyasını güvenlik ilkesi nedeniyle engelledi. ZIP dosyasına sağ tık > Özellikler > Engellemeyi kaldır yapıp tekrar çıkarın. Devam ederse SFX sürümünü deneyin.";
+            StatusText = shortMessage;
+            _log.Warning(shortMessage);
+            ShowToast("BAT dosyası Windows tarafından engellendi.");
+            MessageBox.Show(
+                userMessage,
+                "BWOS Toolbox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = $"{tool.Name} başlatılmadı";
+            _log.Warning($"{tool.Name} başlatma işlemi iptal edildi.");
         }
         catch (Exception exception)
         {
             StatusText = $"{tool.Name} çalıştırılamadı";
             _log.Error($"{tool.Name} çalıştırılırken hata oluştu.", exception);
+            ShowToast($"{tool.Name} çalıştırılamadı.");
             MessageBox.Show(
                 $"{tool.Name} çalıştırılamadı. Ayrıntılar Loglar klasörüne yazıldı.",
                 "BWOS Toolbox",
@@ -373,11 +485,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _quickWindowsToolService.Run(action);
             StatusText = $"{action.Name} açıldı";
+            ShowToast($"{action.Name} açıldı.");
         }
         catch (Exception exception)
         {
             StatusText = $"{action.Name} açılamadı";
             _log.Error($"{action.Name} açılırken hata oluştu.", exception);
+            ShowToast($"{action.Name} açılamadı.");
         }
     }
 
@@ -391,9 +505,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try
         {
             _isRefreshingMetrics = true;
-            Metrics = await Task.Run(
-                () => _systemMonitorService.ReadAsync(_monitorCancellation.Token),
-                _monitorCancellation.Token);
+            Metrics = await _systemMonitorService.ReadAsync(_monitorCancellation.Token);
         }
         catch (OperationCanceledException)
         {
@@ -407,6 +519,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _isRefreshingMetrics = false;
         }
+    }
+
+    private async Task RefreshDashboardAsync()
+    {
+        await RefreshToolsAsync();
+        await RefreshMetricsAsync();
+    }
+
+    private void ToggleQuickToolsPanel()
+    {
+        if (_quickToolsAutoCompact)
+        {
+            return;
+        }
+
+        _quickToolsUserExpanded = !_quickToolsUserExpanded;
+        IsQuickToolsPanelExpanded = _quickToolsUserExpanded;
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastText = message;
+        IsToastVisible = true;
+        _toastTimer.Stop();
+        _toastTimer.Start();
     }
 
     private void SelectMenu(string menu)
@@ -472,15 +609,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void OpenSensorDebugLog()
     {
-        _sensorDriverGuard.WriteDriverLog("Sensör debug logu açıldı.");
-        OpenPath(_sensorDriverGuard.DriverLogPath);
+        _sensorDriverGuard.EnsureDebugLog();
+        OpenPath(_sensorDriverGuard.DebugLogPath);
     }
 
     private void ResetSensorMode()
     {
         _appSettingsService.SetCpuTemperatureMode(CpuTemperatureMode.Safe);
-        _sensorDriverGuard.WriteDriverLog("CPU sıcaklığı modu varsayılan güvenli moda sıfırlandı.");
+        _appSettingsService.SetAdvancedSensorConsent(false);
+        var cleaned = _sensorDriverGuard.ResetSensorRuntime();
+        _log.Info("Sensör modu Güvenli olarak sıfırlandı.");
+        StatusText = cleaned
+            ? "Sensör modu sıfırlandı"
+            : "Sensör runtime temizliği için Windows yeniden başlatılmalıdır";
+        if (!cleaned)
+        {
+            MessageBox.Show(
+                "Sensör runtime dosyaları temizlenemedi. Windows'u yeniden başlatıp tekrar deneyin.",
+                "BWOS Toolbox",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
         OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
+        OnPropertyChanged(nameof(SensorModeStatusText));
     }
 
     private void CreateDesktopShortcut()
@@ -537,37 +689,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (mode == CpuTemperatureMode.Advanced)
         {
-            if (_sensorDriverGuard.DetectAndTryCleanupDriverFiles())
+            if (_sensorDriverGuard.DetectAndTryCleanupDriverFiles()
+                && !_sensorDriverGuard.ResetSensorRuntime())
             {
-                _appSettingsService.DisableCpuTemperatureMode("Gelişmiş mod öncesi runtime driver dosyası algılandı.");
+                _appSettingsService.DisableCpuTemperatureMode("Sensör runtime dosyaları temizlenemedi.");
                 OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
                 return;
             }
 
-            if (!IsRunningAsAdmin)
+            if (!_appSettingsService.Current.AdvancedSensorConsent)
             {
-                MessageBox.Show(
-                    "CPU sıcaklığı için yönetici izni gerekebilir.",
-                    "BWOS Toolbox",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-            }
+                var confirm = MessageBox.Show(
+                    AdvancedCpuSensorDescription,
+                    "Gelişmiş CPU sensör modu",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
 
-            var confirm = MessageBox.Show(
-                AdvancedCpuSensorDescription,
-                "Gelişmiş CPU sensör modu",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
+                if (confirm != MessageBoxResult.Yes)
+                {
+                    OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
+                    return;
+                }
 
-            if (confirm != MessageBoxResult.Yes)
-            {
-                OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
-                return;
+                _appSettingsService.SetAdvancedSensorConsent(true);
             }
         }
 
         _appSettingsService.SetCpuTemperatureMode(mode);
+        _log.Info($"Sensör modu {ModeToText(mode)} olarak değiştirildi.");
+        StatusText = $"Sensör modu: {ModeToText(mode)}";
         OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
+        OnPropertyChanged(nameof(SensorModeStatusText));
     }
 
     private void SetLogCleanupModeFromText(string? value)
@@ -624,6 +776,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
             OnPropertyChanged(nameof(SelectedLogCleanupMode));
             OnPropertyChanged(nameof(SelectedThemeMode));
+            OnPropertyChanged(nameof(IsSensorDebugEnabled));
+            OnPropertyChanged(nameof(ThemeStatusText));
+            OnPropertyChanged(nameof(SensorModeStatusText));
         }
         else
         {
@@ -632,6 +787,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(SelectedCpuTemperatureMode));
                 OnPropertyChanged(nameof(SelectedLogCleanupMode));
                 OnPropertyChanged(nameof(SelectedThemeMode));
+                OnPropertyChanged(nameof(IsSensorDebugEnabled));
+                OnPropertyChanged(nameof(ThemeStatusText));
+                OnPropertyChanged(nameof(SensorModeStatusText));
             });
         }
     }
@@ -647,6 +805,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             CpuTemperatureMode.Off => "Kapalı",
             CpuTemperatureMode.Advanced => "Gelişmiş",
+            CpuTemperatureMode.Automatic => "Otomatik",
             _ => "Güvenli"
         };
     }
@@ -657,6 +816,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             "Kapalı" => CpuTemperatureMode.Off,
             "Gelişmiş" => CpuTemperatureMode.Advanced,
+            "Otomatik" => CpuTemperatureMode.Automatic,
             _ => CpuTemperatureMode.Safe
         };
     }
@@ -687,6 +847,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _appSettingsService.SetThemeMode(mode);
         ThemeChanged?.Invoke(mode);
         OnPropertyChanged(nameof(SelectedThemeMode));
+        OnPropertyChanged(nameof(ThemeStatusText));
     }
 
     private static string ThemeModeToText(AppThemeMode mode)

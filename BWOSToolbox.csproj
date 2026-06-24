@@ -7,6 +7,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>BWOSToolbox</AssemblyName>
     <RootNamespace>BWOSToolbox</RootNamespace>
+    <Version>1.6.0</Version>
+    <FileVersion>1.6.0.0</FileVersion>
+    <AssemblyVersion>1.6.0.0</AssemblyVersion>
+    <InformationalVersion>1.6</InformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\bwos-programs.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
@@ -21,7 +25,7 @@
     <DebugSymbols>false</DebugSymbols>
     <SfxPackage Condition="'$(SfxPackage)' == ''">false</SfxPackage>
     <DefineConstants Condition="'$(SfxPackage)' == 'true'">$(DefineConstants);BWOS_SFX_PACKAGE</DefineConstants>
-    <AssemblyName Condition="'$(SfxPackage)' == 'true'">BWOS_Toolbox_SFX_v1.5</AssemblyName>
+    <AssemblyName Condition="'$(SfxPackage)' == 'true'">BWOS_Toolbox_SFX_v1.6</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
